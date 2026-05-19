@@ -31,9 +31,18 @@ SECTOR_ETFS = {
 }
 
 
-# ── Ticker list ──────────────────────────────────────────────────────────────
+# ── Ticker list + metadata ───────────────────────────────────────────────────
 
-def get_sp500_tickers() -> list[str]:
+def get_sp500_metadata() -> dict[str, dict]:
+    """
+    Returns dict[ticker -> {company_name, sector}] for all S&P 500 components.
+    Scraped from Wikipedia; falls back to sp500_fallback.json (no sector info).
+    """
+    cache_key = f"sp500_meta_{date.today().isoformat()}"
+    cached = get_cached(cache_key, ttl_hours=24)
+    if cached:
+        return cached["data"]
+
     try:
         resp = requests.get(
             "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
@@ -41,18 +50,28 @@ def get_sp500_tickers() -> list[str]:
             headers={"User-Agent": "catalyst-scanner/1.0"},
         )
         resp.raise_for_status()
-        tables = pd.read_html(io.StringIO(resp.text))
-        tickers = tables[0]["Symbol"].tolist()
-        # Wikipedia uses dots; yfinance uses dashes for class shares
-        tickers = [t.replace(".", "-") for t in tickers]
-        logger.info("Fetched %d tickers from Wikipedia", len(tickers))
-        return tickers
+        table = pd.read_html(io.StringIO(resp.text))[0]
+        result = {}
+        for _, row in table.iterrows():
+            ticker = str(row["Symbol"]).replace(".", "-")
+            result[ticker] = {
+                "company_name": str(row.get("Security", ticker)),
+                "sector": str(row.get("GICS Sector", "")),
+            }
+        logger.info("Fetched metadata for %d tickers from Wikipedia", len(result))
+        set_cached(cache_key, {"data": result})
+        return result
     except Exception as exc:
         logger.warning("Wikipedia scrape failed (%s) — using fallback list", exc)
-        data = json.loads(_FALLBACK_PATH.read_text(encoding="utf-8"))
-        tickers = data["tickers"]
-        logger.info("Loaded %d tickers from fallback", len(tickers))
-        return tickers
+        fallback = json.loads(_FALLBACK_PATH.read_text(encoding="utf-8"))
+        result = {t: {"company_name": t, "sector": ""} for t in fallback["tickers"]}
+        logger.info("Loaded %d tickers from fallback (no sector info)", len(result))
+        set_cached(cache_key, {"data": result})
+        return result
+
+
+def get_sp500_tickers() -> list[str]:
+    return list(get_sp500_metadata().keys())
 
 
 # ── Price data ───────────────────────────────────────────────────────────────
@@ -62,7 +81,11 @@ def get_price_data(tickers: list[str], period: str = "3mo") -> dict[str, pd.Data
     cache_key = f"prices_{today}"
     cached = get_cached(cache_key, settings.PRICE_CACHE_TTL_HOURS)
     if cached:
-        return _deserialize_price_cache(cached["data"])
+        result = _deserialize_price_cache(cached["data"])
+        coverage = sum(1 for t in tickers if t in result) / max(len(tickers), 1)
+        if coverage >= 0.90:
+            return result
+        logger.info("Cache coverage %.0f%% < 90%% — re-fetching", coverage * 100)
 
     logger.info("Downloading price data for %d tickers (period=%s)…", len(tickers), period)
     raw = _download_with_retry(tickers, period)
