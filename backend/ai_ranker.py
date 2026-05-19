@@ -62,7 +62,7 @@ def _call_openrouter(candidates: list[dict]) -> dict:
     if not key or key.startswith("sk-or-your"):
         raise ValueError("OPENROUTER_API_KEY not configured — add a real key to backend/.env")
 
-    client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=key)
+    client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=key, max_retries=4)
     slim = _slim_for_ai(candidates)
 
     user_msg = json.dumps(
