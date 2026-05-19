@@ -7,11 +7,7 @@ backend/*.pyc
 backend/*.pyo
 
 # Cache data (generated at runtime)
-cache/prices_*.json
-cache/earnings_*.json
-cache/sectors_*.json
-cache/sp500_meta_*.json
-cache/scans/
+cache/
 
 # Frontend
 frontend/node_modules/

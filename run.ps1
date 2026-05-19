@@ -1,11 +1,11 @@
-# Catalyst Scanner — start backend + frontend
+# Catalyst Scanner -- start backend + frontend
 # Usage  : .\run.ps1
 # Stop   : Ctrl+C  (kills both servers and their child processes)
 
 $ErrorActionPreference = "Stop"
 $ROOT = $PSScriptRoot
 
-# ── Helpers ──────────────────────────────────────────────────────────────────
+# -- Helpers ------------------------------------------------------------------
 
 function Kill-Tree {
     param([int]$Pid)
@@ -25,7 +25,7 @@ function Read-EnvValue {
     return $null
 }
 
-# ── 1. Verify .env ────────────────────────────────────────────────────────────
+# -- 1. Verify .env -----------------------------------------------------------
 
 $envFile = Join-Path $ROOT "backend\.env"
 if (-not (Test-Path $envFile)) {
@@ -47,11 +47,11 @@ if (-not $apiKey -or $apiKey -like "sk-or-your*") {
 $scannerModel = Read-EnvValue $envFile "SCANNER_MODEL"
 if (-not $scannerModel) { $scannerModel = "google/gemma-4-31b-it:free" }
 
-# ── 2. Ensure cache dirs exist ────────────────────────────────────────────────
+# -- 2. Ensure cache dirs exist -----------------------------------------------
 
 New-Item -ItemType Directory -Force -Path (Join-Path $ROOT "cache\scans") | Out-Null
 
-# ── 3. Resolve Python 3.11+ ───────────────────────────────────────────────────
+# -- 3. Resolve Python 3.11+ --------------------------------------------------
 
 $PYTHON = $null
 
@@ -73,7 +73,7 @@ if (-not $PYTHON) {
         "$env:USERPROFILE\miniconda3\python.exe",
         "$env:USERPROFILE\AppData\Local\Programs\Python\Python311\python.exe",
         "$env:USERPROFILE\AppData\Local\Programs\Python\Python312\python.exe",
-        "$env:USERPROFILE\AppData\Local\Programs\Python\Python313\python.exe",
+        "$env:USERPROFILE\AppData\Local\Programs\Python\Python313\python.exe"
     )
     foreach ($p in $fixedPaths) {
         if (Test-Path $p) { $PYTHON = $p; break }
@@ -92,7 +92,7 @@ $pyVer = & $PYTHON --version 2>&1
 Write-Host ""
 Write-Host "  Python : $pyVer ($PYTHON)" -ForegroundColor DarkGray
 
-# ── 4. Install backend dependencies ──────────────────────────────────────────
+# -- 4. Install backend dependencies ------------------------------------------
 
 Write-Host "  Installing backend dependencies..." -ForegroundColor Cyan
 Push-Location (Join-Path $ROOT "backend")
@@ -103,7 +103,7 @@ if (-not $?) {
 }
 Pop-Location
 
-# ── 5. Install frontend dependencies ─────────────────────────────────────────
+# -- 5. Install frontend dependencies -----------------------------------------
 
 Write-Host "  Installing frontend dependencies..." -ForegroundColor Cyan
 Push-Location (Join-Path $ROOT "frontend")
@@ -114,7 +114,7 @@ if (-not $?) {
 }
 Pop-Location
 
-# ── 6. Start backend ──────────────────────────────────────────────────────────
+# -- 6. Start backend ---------------------------------------------------------
 
 Write-Host "  Starting backend on http://localhost:8000 ..." -ForegroundColor Cyan
 $backendProc = Start-Process -PassThru -NoNewWindow `
@@ -134,10 +134,10 @@ for ($i = 0; $i -lt 30; $i++) {
 
 if (-not $backendReady) {
     Write-Host ""
-    Write-Host "  WARNING: Backend did not respond within 30 s — check for startup errors above." -ForegroundColor Yellow
+    Write-Host "  WARNING: Backend did not respond within 30 s - check for startup errors above." -ForegroundColor Yellow
 }
 
-# ── 7. Start frontend ─────────────────────────────────────────────────────────
+# -- 7. Start frontend --------------------------------------------------------
 
 Write-Host "  Starting frontend on http://localhost:5173 ..." -ForegroundColor Cyan
 $frontendProc = Start-Process -PassThru -NoNewWindow `
@@ -148,7 +148,7 @@ $frontendProc = Start-Process -PassThru -NoNewWindow `
 # Brief pause for Vite to bind
 Start-Sleep -Seconds 3
 
-# ── 8. Banner ─────────────────────────────────────────────────────────────────
+# -- 8. Banner ----------------------------------------------------------------
 
 Write-Host ""
 Write-Host "  +------------------------------------------+" -ForegroundColor Cyan
@@ -163,7 +163,7 @@ Write-Host "  |  Press Ctrl+C to stop                    |" -ForegroundColor Cya
 Write-Host "  +------------------------------------------+" -ForegroundColor Cyan
 Write-Host ""
 
-# ── 9. Wait — clean up on Ctrl+C ─────────────────────────────────────────────
+# -- 9. Wait -- clean up on Ctrl+C --------------------------------------------
 
 try {
     while ($true) {
