@@ -1,17 +1,272 @@
+import { useReducer, useEffect, useRef, useCallback } from "react";
+import RefreshBar from "./components/RefreshBar";
+import ProgressBar from "./components/ProgressBar";
+import StockCard from "./components/StockCard";
+import PortfolioSummary from "./components/PortfolioSummary";
+import ScanHistory from "./components/ScanHistory";
+import ErrorBanner from "./components/ErrorBanner";
+
+// ── State ──────────────────────────────────────────────────────────────────
+
+const init = {
+  picks: [],
+  loading: false,
+  error: null,
+  progress: null,
+  scannedAt: null,
+  scanDuration: null,
+  history: [],
+  config: null,
+};
+
+function reducer(state, action) {
+  switch (action.type) {
+    case "SET_SCAN":
+      return {
+        ...state,
+        picks: action.picks ?? [],
+        scannedAt: action.scannedAt ?? null,
+        scanDuration: action.scanDuration ?? null,
+      };
+    case "SET_CONFIG":
+      return { ...state, config: action.config };
+    case "SET_HISTORY":
+      return { ...state, history: action.history };
+    case "SCAN_START":
+      return { ...state, loading: true, error: null, progress: null };
+    case "PROGRESS":
+      return { ...state, progress: action.data };
+    case "SCAN_COMPLETE":
+      return {
+        ...state,
+        loading: false,
+        progress: null,
+        picks: action.picks ?? [],
+        scannedAt: action.scannedAt,
+        scanDuration: action.scanDuration,
+      };
+    case "SCAN_ERROR":
+      return { ...state, loading: false, progress: null, error: action.message };
+    case "DISMISS_ERROR":
+      return { ...state, error: null };
+    default:
+      return state;
+  }
+}
+
+// ── App ────────────────────────────────────────────────────────────────────
+
 export default function App() {
+  const [state, dispatch] = useReducer(reducer, init);
+  const esRef = useRef(null);
+
+  // ── Initial data load ──────────────────────────────────────────────────
+
+  useEffect(() => {
+    fetch("/scan/cached")
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (data?.picks?.length) {
+          dispatch({
+            type: "SET_SCAN",
+            picks: data.picks,
+            scannedAt: data.scanned_at,
+            scanDuration: data.scan_duration_seconds,
+          });
+        }
+      })
+      .catch(() => {});
+
+    fetch("/scan/history")
+      .then(r => r.json())
+      .then(h => dispatch({ type: "SET_HISTORY", history: h }))
+      .catch(() => {});
+
+    fetch("/config")
+      .then(r => r.json())
+      .then(c => dispatch({ type: "SET_CONFIG", config: c }))
+      .catch(() => {});
+  }, []);
+
+  // ── SSE scan ───────────────────────────────────────────────────────────
+
+  const startScan = useCallback(() => {
+    if (state.loading) return;
+
+    // Close any previous connection
+    if (esRef.current) {
+      esRef.current.close();
+      esRef.current = null;
+    }
+
+    dispatch({ type: "SCAN_START" });
+    const es = new EventSource("/scan/stream");
+    esRef.current = es;
+
+    es.addEventListener("progress", e => {
+      try { dispatch({ type: "PROGRESS", data: JSON.parse(e.data) }); } catch {}
+    });
+
+    es.addEventListener("complete", e => {
+      try {
+        const data = JSON.parse(e.data);
+        dispatch({
+          type: "SCAN_COMPLETE",
+          picks: data.picks,
+          scannedAt: data.scanned_at,
+          scanDuration: data.scan_duration_seconds,
+        });
+        // Refresh history list
+        fetch("/scan/history")
+          .then(r => r.json())
+          .then(h => dispatch({ type: "SET_HISTORY", history: h }))
+          .catch(() => {});
+      } catch {}
+      es.close();
+      esRef.current = null;
+    });
+
+    es.addEventListener("error", e => {
+      let msg = "Scan failed. Please try again.";
+      try {
+        const data = JSON.parse(e.data);
+        msg = data.detail ?? data.error ?? msg;
+      } catch {}
+      dispatch({ type: "SCAN_ERROR", message: msg });
+      es.close();
+      esRef.current = null;
+    });
+
+    // Native EventSource error (network drop, 409, etc.)
+    es.onerror = () => {
+      if (es.readyState === EventSource.CLOSED) {
+        // Only fire if we're still showing "loading" (complete/error handlers didn't run)
+        dispatch(s =>
+          s.loading
+            ? { type: "SCAN_ERROR", message: "Connection lost. Check that the backend is running and retry." }
+            : s
+        );
+        esRef.current = null;
+      }
+    };
+
+    return () => { es.close(); esRef.current = null; };
+  }, [state.loading]);
+
+  // ── Load historical scan ───────────────────────────────────────────────
+
+  const loadHistorical = useCallback(async filename => {
+    if (filename === "current") {
+      const r = await fetch("/scan/cached").catch(() => null);
+      if (r?.ok) {
+        const data = await r.json();
+        dispatch({
+          type: "SET_SCAN",
+          picks: data.picks,
+          scannedAt: data.scanned_at,
+          scanDuration: data.scan_duration_seconds,
+        });
+      }
+      return;
+    }
+    const r = await fetch(`/scan/history/${filename}`).catch(() => null);
+    if (r?.ok) {
+      const data = await r.json();
+      dispatch({
+        type: "SET_SCAN",
+        picks: data.picks ?? [],
+        scannedAt: data.scanned_at,
+        scanDuration: data.scan_duration_seconds,
+      });
+    }
+  }, []);
+
+  const dismissError = useCallback(() => dispatch({ type: "DISMISS_ERROR" }), []);
+
+  // ── Render ─────────────────────────────────────────────────────────────
+
+  const { picks, loading, error, progress, scannedAt, scanDuration, history, config } = state;
+
   return (
     <div className="min-h-screen bg-gray-950 text-white flex flex-col">
-      <header className="border-b border-gray-800 px-6 py-4">
-        <h1 className="text-2xl font-bold tracking-tight">Catalyst Scanner</h1>
-        <p className="text-sm text-gray-400 mt-0.5">S&P 500 Swing Trade Finder</p>
+
+      {/* Header */}
+      <header className="border-b border-gray-800 px-6 py-4 shrink-0">
+        <h1 className="text-xl font-bold tracking-tight">Catalyst Scanner</h1>
+        <p className="text-xs text-gray-500 mt-0.5">S&amp;P 500 Swing Trade Finder</p>
       </header>
 
-      <main className="flex-1 flex items-center justify-center">
-        <div className="text-center text-gray-500">
-          <p className="text-lg font-medium">Dashboard coming in Phase 6</p>
-          <p className="text-sm mt-2">Backend is live — check <code className="text-gray-300">/health</code></p>
-        </div>
+      {/* Error banner */}
+      <ErrorBanner error={error} onDismiss={dismissError} onRetry={startScan} />
+
+      {/* Refresh bar */}
+      <RefreshBar
+        scannedAt={scannedAt}
+        scanDuration={scanDuration}
+        loading={loading}
+        config={config}
+        onRefresh={startScan}
+      />
+
+      {/* Progress bar (only during scan) */}
+      {loading && <ProgressBar progress={progress} />}
+
+      {/* Main content */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 space-y-6">
+
+        {/* History selector */}
+        {(history.length > 0 || picks.length > 0) && (
+          <ScanHistory
+            history={history}
+            onLoad={loadHistorical}
+            currentScannedAt={scannedAt}
+          />
+        )}
+
+        {/* Empty state */}
+        {picks.length === 0 && !loading && (
+          <div className="flex flex-col items-center justify-center py-24 text-center">
+            <div className="w-16 h-16 mb-4 rounded-full bg-gray-900 border border-gray-800 flex items-center justify-center">
+              <svg className="w-8 h-8 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
+                  d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+              </svg>
+            </div>
+            <p className="text-gray-400 font-medium">No scan data available</p>
+            <p className="text-gray-600 text-sm mt-1">
+              Click <span className="text-gray-400 font-medium">Refresh Scan</span> to analyse the S&amp;P 500
+            </p>
+          </div>
+        )}
+
+        {/* Loading placeholder cards */}
+        {loading && picks.length === 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {[...Array(3)].map((_, i) => (
+              <div key={i} className="bg-gray-900 border border-gray-800 rounded-xl h-64 animate-pulse" />
+            ))}
+          </div>
+        )}
+
+        {/* Stock cards */}
+        {picks.length > 0 && (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {picks.map(pick => (
+                <StockCard key={pick.ticker} pick={pick} />
+              ))}
+            </div>
+            <PortfolioSummary picks={picks} />
+          </>
+        )}
       </main>
+
+      {/* Footer */}
+      <footer className="border-t border-gray-800 px-6 py-3 text-center shrink-0">
+        <p className="text-xs text-gray-700">
+          Catalyst Scanner — for educational purposes only. Not financial advice.
+        </p>
+      </footer>
     </div>
   );
 }
