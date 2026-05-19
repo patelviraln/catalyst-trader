@@ -1,5 +1,6 @@
 """Two-pass scoring engine: 5-factor pass on all tickers, 6-factor pass on top 50."""
 import logging
+import time
 from datetime import date
 from typing import Callable
 
@@ -24,6 +25,7 @@ def run_scan(progress_callback: Callable | None = None) -> list[dict]:
     progress_callback(stage, current, total, message) is called throughout.
     """
     emit = progress_callback or _PROGRESS_NOOP
+    t_scan_start = time.time()
 
     # ── Pass 1: fetch data, score 5 factors ──────────────────────────────────
     emit("tickers", 0, 1, "Fetching S&P 500 ticker list...")
@@ -32,7 +34,14 @@ def run_scan(progress_callback: Callable | None = None) -> list[dict]:
     emit("tickers", 1, 1, f"Found {len(tickers)} tickers")
 
     all_symbols = list(set(tickers + ["SPY"] + list(SECTOR_ETFS.values())))
-    emit("prices", 0, len(tickers), "Downloading price data (this may take a moment)...")
+    from cache_manager import get_cached
+    from datetime import date as _date
+    from config import settings as _settings
+    _cache_hit = bool(get_cached(f"prices_{_date.today().isoformat()}", _settings.PRICE_CACHE_TTL_HOURS))
+    if _cache_hit:
+        emit("prices", 0, len(tickers), "Loading prices from cache...")
+    else:
+        emit("prices", 0, len(tickers), "Downloading price data (~30s, please wait)...")
     price_data = get_price_data(all_symbols)
     emit("prices", len(tickers), len(tickers), "Price data ready")
 
@@ -99,7 +108,13 @@ def run_scan(progress_callback: Callable | None = None) -> list[dict]:
     ]
     final.sort(key=lambda x: x["score"], reverse=True)
     top_20 = final[:20]
-    logger.info("Pass 2: %d final candidates after filter", len(top_20))
+    if not top_20:
+        logger.warning(
+            "Pass 2: 0 candidates passed final filter (score>=40 AND above_sma20 AND above_sma50). "
+            "Market conditions may not meet setup criteria — try again tomorrow."
+        )
+    else:
+        logger.info("Pass 2: %d final candidates after filter", len(top_20))
 
     for c in top_20:
         c.update(_calc_targets(c))
@@ -110,6 +125,8 @@ def run_scan(progress_callback: Callable | None = None) -> list[dict]:
         c["atr14"] = round(c["atr14"], 2)
         c["volume_ratio"] = round(c["volume_ratio"], 2)
 
+    elapsed = round(time.time() - t_scan_start, 1)
+    logger.info("Scan complete: %d candidates | %.1fs total", len(top_20), elapsed)
     return top_20
 
 

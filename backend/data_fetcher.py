@@ -112,7 +112,10 @@ def _download_with_retry(tickers: list[str], period: str, attempts: int = 2) -> 
             logger.warning("Price download attempt %d failed: %s", attempt, exc)
             if attempt < attempts:
                 time.sleep(5)
-    raise RuntimeError("Price download failed after all retries")
+    raise RuntimeError(
+        "Price data unavailable after 2 attempts. "
+        "Check your internet connection — yfinance requires access to finance.yahoo.com."
+    )
 
 
 def _split_by_ticker(df: pd.DataFrame, tickers: list[str]) -> dict[str, pd.DataFrame]:
