@@ -1,0 +1,9 @@
+backend/.env
+backend/__pycache__/
+backend/*.pyc
+cache/prices_*.json
+cache/earnings_*.json
+cache/sectors_*.json
+cache/scans/
+frontend/node_modules/
+frontend/dist/
