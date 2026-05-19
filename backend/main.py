@@ -141,11 +141,21 @@ async def scan_stream(request: Request):
                 }),
             }
 
+            # Run AI in executor; send SSE keepalive comments every 15s so the
+            # client connection doesn't time out during a slow model response.
+            ai_future = loop.run_in_executor(None, lambda: rank_with_ai(candidates))
+            ai_deadline = loop.time() + 90.0
             try:
-                ai_result = await asyncio.wait_for(
-                    loop.run_in_executor(None, lambda: rank_with_ai(candidates)),
-                    timeout=90.0,
-                )
+                while not ai_future.done():
+                    remaining = ai_deadline - loop.time()
+                    if remaining <= 0:
+                        ai_future.cancel()
+                        raise asyncio.TimeoutError
+                    wait = min(15.0, remaining)
+                    await asyncio.sleep(wait)
+                    if not ai_future.done():
+                        yield {"event": "ping", "data": ""}  # keepalive comment
+                ai_result = await ai_future
             except asyncio.TimeoutError:
                 logger.warning("AI ranking timed out — falling back to score-based top 5")
                 from ai_ranker import _fallback_top5

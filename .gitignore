@@ -1,9 +1,26 @@
+# Secrets
 backend/.env
+
+# Python
 backend/__pycache__/
 backend/*.pyc
+backend/*.pyo
+
+# Cache data (generated at runtime)
 cache/prices_*.json
 cache/earnings_*.json
 cache/sectors_*.json
+cache/sp500_meta_*.json
 cache/scans/
+
+# Frontend
 frontend/node_modules/
 frontend/dist/
+frontend/.vite/
+
+# Claude Code
+.claude/
+
+# Test artifacts
+*_out.txt
+*_err.txt
