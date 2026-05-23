@@ -76,7 +76,7 @@ def get_sp500_tickers() -> list[str]:
 
 # ── Price data ───────────────────────────────────────────────────────────────
 
-def get_price_data(tickers: list[str], period: str = "3mo") -> dict[str, pd.DataFrame]:
+def get_price_data(tickers: list[str], period: str = "6mo") -> dict[str, pd.DataFrame]:
     today = date.today().isoformat()
     cache_key = f"prices_{today}"
     cached = get_cached(cache_key, settings.PRICE_CACHE_TTL_HOURS)

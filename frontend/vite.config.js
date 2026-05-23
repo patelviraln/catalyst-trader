@@ -9,6 +9,7 @@ export default defineConfig({
       "/health": "http://localhost:8000",
       "/scan": "http://localhost:8000",
       "/config": "http://localhost:8000",
+      "/performance": "http://localhost:8000",
     },
   },
 });

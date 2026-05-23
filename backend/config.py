@@ -9,11 +9,12 @@ class Settings(BaseSettings):
     )
 
     OPENROUTER_API_KEY: str = ""
-    SCANNER_MODEL: str = "google/gemini-2.5-flash"
+    SCANNER_MODEL: str = "openai/gpt-oss-120b:free"
+    SCANNER_FALLBACK_MODEL: str = "google/gemini-2.5-flash"
     CACHE_DIR: str = "./cache"
     PRICE_CACHE_TTL_HOURS: int = 4
     EARNINGS_CACHE_TTL_HOURS: int = 24
-    SCAN_HISTORY_KEEP_DAYS: int = 7
+    SCAN_HISTORY_KEEP_DAYS: int = 28
 
 
 settings = Settings()

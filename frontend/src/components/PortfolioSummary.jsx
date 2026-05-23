@@ -1,6 +1,6 @@
 const PORTFOLIO_TOTAL = 5000;
 
-export default function PortfolioSummary({ picks }) {
+export default function PortfolioSummary({ picks, portfolioReasoning, disclaimer }) {
   const rows = picks.map(p => {
     const alloc = Math.round(((p.allocation_pct ?? 20) / 100) * PORTFOLIO_TOTAL);
     const pnl = Math.round(alloc * ((p.expected_return_pct ?? 0) / 100));
@@ -82,6 +82,17 @@ export default function PortfolioSummary({ picks }) {
           purposes only. Do your own due diligence before making investment decisions.
         </p>
       </div>
+
+      {/* AI Portfolio Summary */}
+      {portfolioReasoning && (
+        <div className="px-5 py-4 border-t border-gray-800 space-y-2">
+          <p className="text-xs font-medium text-purple-400 uppercase tracking-wider">AI Portfolio Reasoning</p>
+          <p className="text-sm text-gray-300 leading-relaxed">{portfolioReasoning}</p>
+          {disclaimer && (
+            <p className="text-xs text-gray-600 italic leading-relaxed">{disclaimer}</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -46,18 +46,28 @@ _RESPONSE_SCHEMA = {
 def rank_with_ai(candidates: list[dict]) -> dict:
     """
     Select top 5 from scored candidates and add qualitative analysis via OpenRouter.
-    Falls back to score-based top 5 with ai_enriched=False on any failure.
+    Tries primary model first, then fallback model, then score-based fallback.
     """
+    primary = settings.SCANNER_MODEL
+    fallback = settings.SCANNER_FALLBACK_MODEL
+
     try:
-        return _call_openrouter(candidates)
+        return _call_openrouter(candidates, primary)
     except Exception as exc:
-        logger.warning("AI ranking failed (%s) — falling back to score-based top 5", exc)
-        return _fallback_top5(candidates)
+        logger.warning("Primary model %s failed (%s) — trying fallback model %s", primary, exc, fallback)
+
+    if fallback and fallback != primary:
+        try:
+            return _call_openrouter(candidates, fallback)
+        except Exception as exc:
+            logger.warning("Fallback model %s failed (%s) — using score-based top 5", fallback, exc)
+
+    return _fallback_top5(candidates)
 
 
 # ── OpenRouter call ──────────────────────────────────────────────────────────
 
-def _call_openrouter(candidates: list[dict]) -> dict:
+def _call_openrouter(candidates: list[dict], model: str) -> dict:
     key = settings.OPENROUTER_API_KEY
     if not key or key.startswith("sk-or-your"):
         raise ValueError("OPENROUTER_API_KEY not configured — add a real key to backend/.env")
@@ -78,9 +88,9 @@ def _call_openrouter(candidates: list[dict]) -> dict:
         default=str,
     )
 
-    logger.info("Calling OpenRouter model=%s with %d candidates", settings.SCANNER_MODEL, len(candidates))
+    logger.info("Calling OpenRouter model=%s with %d candidates", model, len(candidates))
     response = client.chat.completions.create(
-        model=settings.SCANNER_MODEL,
+        model=model,
         messages=[
             {"role": "system", "content": _SYSTEM_PROMPT},
             {"role": "user", "content": user_msg},

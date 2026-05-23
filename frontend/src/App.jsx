@@ -5,11 +5,15 @@ import StockCard from "./components/StockCard";
 import PortfolioSummary from "./components/PortfolioSummary";
 import ScanHistory from "./components/ScanHistory";
 import ErrorBanner from "./components/ErrorBanner";
+import ViewToggle from "./components/ViewToggle";
+import PerformanceView from "./components/PerformanceView";
 
 // ── State ──────────────────────────────────────────────────────────────────
 
 const init = {
   picks: [],
+  portfolioReasoning: "",
+  disclaimer: "",
   loading: false,
   error: null,
   progress: null,
@@ -17,6 +21,10 @@ const init = {
   scanDuration: null,
   history: [],
   config: null,
+  view: "current",
+  performance: null,
+  performanceLoading: false,
+  performanceError: null,
 };
 
 function reducer(state, action) {
@@ -25,6 +33,8 @@ function reducer(state, action) {
       return {
         ...state,
         picks: action.picks ?? [],
+        portfolioReasoning: action.portfolioReasoning ?? "",
+        disclaimer: action.disclaimer ?? "",
         scannedAt: action.scannedAt ?? null,
         scanDuration: action.scanDuration ?? null,
       };
@@ -42,6 +52,8 @@ function reducer(state, action) {
         loading: false,
         progress: null,
         picks: action.picks ?? [],
+        portfolioReasoning: action.portfolioReasoning ?? "",
+        disclaimer: action.disclaimer ?? "",
         scannedAt: action.scannedAt,
         scanDuration: action.scanDuration,
       };
@@ -49,6 +61,14 @@ function reducer(state, action) {
       return { ...state, loading: false, progress: null, error: action.message };
     case "DISMISS_ERROR":
       return { ...state, error: null };
+    case "SET_VIEW":
+      return { ...state, view: action.view };
+    case "PERFORMANCE_LOADING":
+      return { ...state, performanceLoading: true, performanceError: null };
+    case "PERFORMANCE_LOADED":
+      return { ...state, performanceLoading: false, performance: action.data };
+    case "PERFORMANCE_ERROR":
+      return { ...state, performanceLoading: false, performanceError: action.message };
     default:
       return state;
   }
@@ -70,6 +90,8 @@ export default function App() {
           dispatch({
             type: "SET_SCAN",
             picks: data.picks,
+            portfolioReasoning: data.portfolio_reasoning ?? "",
+            disclaimer: data.disclaimer ?? "",
             scannedAt: data.scanned_at,
             scanDuration: data.scan_duration_seconds,
           });
@@ -113,6 +135,8 @@ export default function App() {
         dispatch({
           type: "SCAN_COMPLETE",
           picks: data.picks,
+          portfolioReasoning: data.portfolio_reasoning ?? "",
+          disclaimer: data.disclaimer ?? "",
           scannedAt: data.scanned_at,
           scanDuration: data.scan_duration_seconds,
         });
@@ -175,6 +199,8 @@ export default function App() {
       dispatch({
         type: "SET_SCAN",
         picks: data.picks ?? [],
+        portfolioReasoning: data.portfolio_reasoning ?? "",
+        disclaimer: data.disclaimer ?? "",
         scannedAt: data.scanned_at,
         scanDuration: data.scan_duration_seconds,
       });
@@ -183,9 +209,38 @@ export default function App() {
 
   const dismissError = useCallback(() => dispatch({ type: "DISMISS_ERROR" }), []);
 
+  // ── Performance look-back ──────────────────────────────────────────────
+
+  const fetchPerformance = useCallback(async () => {
+    dispatch({ type: "PERFORMANCE_LOADING" });
+    try {
+      const r = await fetch("/performance?weeks=4");
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = await r.json();
+      dispatch({ type: "PERFORMANCE_LOADED", data });
+    } catch (err) {
+      dispatch({ type: "PERFORMANCE_ERROR", message: err.message });
+    }
+  }, []);
+
+  const handleViewChange = useCallback(newView => {
+    dispatch({ type: "SET_VIEW", view: newView });
+  }, []);
+
+  // Fetch performance when switching to look-back view (once per session)
+  useEffect(() => {
+    if (state.view === "lookback" && state.performance === null && !state.performanceLoading) {
+      fetchPerformance();
+    }
+  }, [state.view, state.performance, state.performanceLoading, fetchPerformance]);
+
   // ── Render ─────────────────────────────────────────────────────────────
 
-  const { picks, loading, error, progress, scannedAt, scanDuration, history, config } = state;
+  const {
+    picks, portfolioReasoning, disclaimer, loading, error, progress,
+    scannedAt, scanDuration, history, config,
+    view, performance, performanceLoading, performanceError,
+  } = state;
 
   return (
     <div className="min-h-screen bg-gray-950 text-white flex flex-col">
@@ -206,6 +261,9 @@ export default function App() {
         loading={loading}
         config={config}
         onRefresh={startScan}
+        view={view}
+        onRefreshPerformance={fetchPerformance}
+        performanceLoading={performanceLoading}
       />
 
       {/* Progress bar (only during scan) */}
@@ -214,49 +272,66 @@ export default function App() {
       {/* Main content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 space-y-6">
 
-        {/* History selector */}
-        {(history.length > 0 || picks.length > 0) && (
-          <ScanHistory
-            history={history}
-            onLoad={loadHistorical}
-            currentScannedAt={scannedAt}
+        {/* View toggle */}
+        <ViewToggle view={view} onChange={handleViewChange} />
+
+        {/* ── Look Back view ── */}
+        {view === "lookback" && (
+          <PerformanceView
+            performance={performance}
+            loading={performanceLoading}
+            error={performanceError}
           />
         )}
 
-        {/* Empty state */}
-        {picks.length === 0 && !loading && (
-          <div className="flex flex-col items-center justify-center py-24 text-center">
-            <div className="w-16 h-16 mb-4 rounded-full bg-gray-900 border border-gray-800 flex items-center justify-center">
-              <svg className="w-8 h-8 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-                  d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-              </svg>
-            </div>
-            <p className="text-gray-400 font-medium">No scan data available</p>
-            <p className="text-gray-600 text-sm mt-1">
-              Click <span className="text-gray-400 font-medium">Refresh Scan</span> to analyse the S&amp;P 500
-            </p>
-          </div>
-        )}
-
-        {/* Loading placeholder cards */}
-        {loading && picks.length === 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {[...Array(3)].map((_, i) => (
-              <div key={i} className="bg-gray-900 border border-gray-800 rounded-xl h-64 animate-pulse" />
-            ))}
-          </div>
-        )}
-
-        {/* Stock cards */}
-        {picks.length > 0 && (
+        {/* ── Current Picks view ── */}
+        {view === "current" && (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {picks.map(pick => (
-                <StockCard key={pick.ticker} pick={pick} />
-              ))}
-            </div>
-            <PortfolioSummary picks={picks} />
+            {/* History selector */}
+            {(history.length > 0 || picks.length > 0) && (
+              <ScanHistory
+                history={history}
+                onLoad={loadHistorical}
+                currentScannedAt={scannedAt}
+              />
+            )}
+
+            {/* Empty state */}
+            {picks.length === 0 && !loading && (
+              <div className="flex flex-col items-center justify-center py-24 text-center">
+                <div className="w-16 h-16 mb-4 rounded-full bg-gray-900 border border-gray-800 flex items-center justify-center">
+                  <svg className="w-8 h-8 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
+                      d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                  </svg>
+                </div>
+                <p className="text-gray-400 font-medium">No scan data available</p>
+                <p className="text-gray-600 text-sm mt-1">
+                  Click <span className="text-gray-400 font-medium">Refresh Scan</span> to analyse the S&amp;P 500
+                </p>
+              </div>
+            )}
+
+            {/* Loading placeholder cards */}
+            {loading && picks.length === 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {[...Array(3)].map((_, i) => (
+                  <div key={i} className="bg-gray-900 border border-gray-800 rounded-xl h-64 animate-pulse" />
+                ))}
+              </div>
+            )}
+
+            {/* Stock cards */}
+            {picks.length > 0 && (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {picks.map(pick => (
+                    <StockCard key={pick.ticker} pick={pick} />
+                  ))}
+                </div>
+                <PortfolioSummary picks={picks} portfolioReasoning={portfolioReasoning} disclaimer={disclaimer} />
+              </>
+            )}
           </>
         )}
       </main>

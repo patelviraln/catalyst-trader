@@ -3,9 +3,9 @@ import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sse_starlette.sse import EventSourceResponse
 
@@ -18,6 +18,8 @@ from cache_manager import (
     save_scan,
 )
 from config import settings
+from data_fetcher import get_price_data
+from performance import aggregate_performance, simulate_trade
 from scanner import run_scan
 
 logging.basicConfig(
@@ -216,6 +218,136 @@ async def scan_history_file(filename: str):
     if data is None:
         raise HTTPException(status_code=404, detail="Scan file not found")
     return data
+
+
+# ── Performance look-back ─────────────────────────────────────────────────────
+
+@app.get("/performance")
+async def performance_lookback(weeks: int = Query(default=4, ge=1, le=4)):
+    """
+    Evaluate how past scan picks would have performed if traded.
+
+    For each pick in every scan from the last `weeks` weeks:
+    - Simulate entry fill (realistic: waits for price to enter entry_low-entry_high zone)
+    - Simulate exit (target hit = win, stop hit = loss, 30d elapsed = open)
+    - Aggregate results across all scans
+    """
+    t_start = time.time()
+    evaluated_at = datetime.now(timezone.utc).isoformat()
+    cutoff_dt = datetime.now(timezone.utc) - timedelta(weeks=weeks)
+
+    # Load all scan files within the time window
+    all_history = list_scan_history()
+    scans_in_window = []
+    for meta in all_history:
+        try:
+            scanned_at_str = meta.get("scanned_at", "")
+            if not scanned_at_str:
+                continue
+            scanned_dt = datetime.fromisoformat(scanned_at_str.replace("Z", "+00:00"))
+            if scanned_dt >= cutoff_dt:
+                data = load_scan(meta["filename"])
+                if data and data.get("picks"):
+                    scans_in_window.append({
+                        "filename": meta["filename"],
+                        "scanned_at": scanned_at_str,
+                        "data": data,
+                    })
+        except Exception as exc:
+            logger.warning("Skipping scan file %s: %s", meta.get("filename"), exc)
+
+    if not scans_in_window:
+        return {
+            "weeks_requested": weeks,
+            "evaluated_at": evaluated_at,
+            "scans_in_window": 0,
+            "aggregate": aggregate_performance([]),
+            "per_scan": [],
+        }
+
+    # Collect all unique tickers across all scans for a single batched price fetch
+    all_tickers: set[str] = set()
+    for scan in scans_in_window:
+        for pick in scan["data"].get("picks", []):
+            if pick.get("ticker"):
+                all_tickers.add(pick["ticker"])
+
+    logger.info(
+        "Performance: evaluating %d scans, %d unique tickers (last %d weeks)",
+        len(scans_in_window), len(all_tickers), weeks,
+    )
+
+    # Fetch price history in thread executor (blocking I/O)
+    loop = asyncio.get_running_loop()
+    try:
+        price_data = await loop.run_in_executor(
+            _scan_executor,
+            lambda: get_price_data(list(all_tickers), period="3mo"),
+        )
+    except Exception as exc:
+        logger.error("Performance: price fetch failed: %s", exc)
+        raise HTTPException(status_code=503, detail=f"Could not fetch price data: {exc}")
+
+    # Simulate each pick
+    flat_simulations: list[dict] = []
+    per_scan_results: list[dict] = []
+
+    for scan in scans_in_window:
+        scanned_at_str = scan["scanned_at"]
+        try:
+            scan_date = datetime.fromisoformat(scanned_at_str.replace("Z", "+00:00"))
+        except Exception:
+            scan_date = datetime.now(timezone.utc)
+
+        picks_with_sim: list[dict] = []
+        for pick in scan["data"].get("picks", []):
+            ticker = pick.get("ticker", "")
+            df = price_data.get(ticker)
+            try:
+                sim = simulate_trade(pick, scan_date, df)
+            except Exception as exc:
+                logger.warning("Simulation failed for %s in %s: %s", ticker, scan["filename"], exc)
+                sim = {
+                    "status": "no_data",
+                    "entry_date": None, "entry_price": None,
+                    "exit_date": None, "exit_price": None,
+                    "realised_return_pct": None, "realised_pnl_usd": None,
+                    "days_held": None, "hit_target": False, "hit_stop": False,
+                }
+
+            enriched_pick = {**pick, "simulation": sim}
+            picks_with_sim.append(enriched_pick)
+            flat_simulations.append({
+                **pick,
+                "scan_date": scanned_at_str,
+                "simulation": sim,
+            })
+
+        per_scan_results.append({
+            "filename": scan["filename"],
+            "scanned_at": scanned_at_str,
+            "picks": picks_with_sim,
+        })
+
+    aggregate = aggregate_performance(flat_simulations)
+    duration = round(time.time() - t_start, 2)
+
+    logger.info(
+        "Performance evaluated: %d picks | win_rate=%.0f%% | total_pnl=$%.2f | %.2fs",
+        aggregate["total_picks"],
+        aggregate["win_rate"] * 100,
+        aggregate["total_pnl_usd"],
+        duration,
+    )
+
+    return {
+        "weeks_requested": weeks,
+        "evaluated_at": evaluated_at,
+        "scans_in_window": len(scans_in_window),
+        "evaluation_seconds": duration,
+        "aggregate": aggregate,
+        "per_scan": per_scan_results,
+    }
 
 
 if __name__ == "__main__":
