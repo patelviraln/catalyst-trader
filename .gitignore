@@ -2,9 +2,9 @@
 backend/.env
 
 # Python
-backend/__pycache__/
-backend/*.pyc
-backend/*.pyo
+__pycache__/
+*.pyc
+*.pyo
 
 # Cache data (generated at runtime)
 cache/
