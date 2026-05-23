@@ -49,16 +49,17 @@ Then open **http://localhost:5173** and click **Refresh Scan**.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `OPENROUTER_API_KEY` | **required** | Your OpenRouter key (`sk-or-...`) |
-| `SCANNER_MODEL` | `google/gemma-4-31b-it:free` | Any OpenRouter model ID — swap without code changes |
+| `SCANNER_MODEL` | `openai/gpt-oss-120b:free` | Primary OpenRouter model ID — swap without code changes |
+| `SCANNER_FALLBACK_MODEL` | `google/gemini-2.5-flash` | Used automatically if the primary model errors. Set to `""` to disable. |
 | `CACHE_DIR` | `../cache` | Path for JSON cache files (relative to `backend/`) |
 | `PRICE_CACHE_TTL_HOURS` | `4` | How long to reuse price data before re-fetching |
 | `EARNINGS_CACHE_TTL_HOURS` | `24` | How long to cache earnings calendar |
-| `SCAN_HISTORY_KEEP_DAYS` | `7` | Rolling days of saved scan results |
+| `SCAN_HISTORY_KEEP_DAYS` | `28` | Rolling days of saved scan results (28 supports the 4-week look-back) |
 
 To switch AI models, change `SCANNER_MODEL` and restart — no code changes needed. Examples:
 
 ```
-SCANNER_MODEL=google/gemma-4-31b-it:free      # Free, fast
+SCANNER_MODEL=openai/gpt-oss-120b:free         # Free, default
 SCANNER_MODEL=google/gemini-2.5-flash          # Better quality
 SCANNER_MODEL=anthropic/claude-haiku-4-5       # Anthropic via OpenRouter
 ```
@@ -123,6 +124,7 @@ FastAPI backend (:8000)
 | GET | `/scan/cached` | Latest scan result from memory (loaded from disk on startup) |
 | GET | `/scan/history` | List of historical scans `[{filename, scanned_at, top_pick_ticker}]` |
 | GET | `/scan/history/{filename}` | Specific historical scan result |
+| GET | `/performance?weeks=N` | Simulates how past picks (last `N` weeks, 1–4) would have traded |
 | GET | `/config` | Current model name and cache TTL settings (no secrets) |
 
 ---
@@ -132,15 +134,17 @@ FastAPI backend (:8000)
 ```
 catalyst-trader/
 ├── backend/
-│   ├── main.py            FastAPI app + SSE endpoint
+│   ├── main.py            FastAPI app + SSE endpoint + /performance
 │   ├── scanner.py         Two-pass scoring engine
 │   ├── data_fetcher.py    yfinance + Wikipedia + earnings
-│   ├── ai_ranker.py       OpenRouter integration
+│   ├── ai_ranker.py       OpenRouter integration (with fallback model)
 │   ├── cache_manager.py   JSON file cache with TTL
+│   ├── performance.py     Trade simulation for the look-back review
 │   ├── config.py          Pydantic settings from .env
 │   ├── requirements.txt
 │   ├── .env.example
-│   └── sp500_fallback.json
+│   ├── sp500_fallback.json
+│   └── tests/             pytest unit tests (scoring, simulation)
 ├── frontend/
 │   ├── src/
 │   │   ├── App.jsx
@@ -151,7 +155,9 @@ catalyst-trader/
 │   │       ├── SignalBadge.jsx
 │   │       ├── PortfolioSummary.jsx
 │   │       ├── ScanHistory.jsx
-│   │       └── ErrorBanner.jsx
+│   │       ├── ErrorBanner.jsx
+│   │       ├── ViewToggle.jsx       Current Picks ↔ Look Back
+│   │       └── PerformanceView.jsx  4-week trade-simulation dashboard
 │   ├── index.html         Tailwind CDN
 │   ├── vite.config.js     Proxy to :8000
 │   └── package.json
