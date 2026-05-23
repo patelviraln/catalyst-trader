@@ -25,6 +25,7 @@ const init = {
   performance: null,
   performanceLoading: false,
   performanceError: null,
+  backendUp: true,
 };
 
 function reducer(state, action) {
@@ -69,8 +70,26 @@ function reducer(state, action) {
       return { ...state, performanceLoading: false, performance: action.data };
     case "PERFORMANCE_ERROR":
       return { ...state, performanceLoading: false, performanceError: action.message };
+    case "SET_BACKEND_UP":
+      return { ...state, backendUp: action.up };
     default:
       return state;
+  }
+}
+
+// Parse a non-2xx fetch response into a user-friendly message.
+async function extractErrorMessage(response) {
+  const status = response.status;
+  try {
+    const text = await response.text();
+    try {
+      const body = JSON.parse(text);
+      return body.detail || body.error || `HTTP ${status}`;
+    } catch {
+      return text?.slice(0, 200) || `HTTP ${status}`;
+    }
+  } catch {
+    return `HTTP ${status}`;
   }
 }
 
@@ -83,31 +102,61 @@ export default function App() {
   // ── Initial data load ──────────────────────────────────────────────────
 
   useEffect(() => {
-    fetch("/scan/cached")
-      .then(r => (r.ok ? r.json() : null))
-      .then(data => {
-        if (data?.picks?.length) {
-          dispatch({
-            type: "SET_SCAN",
-            picks: data.picks,
-            portfolioReasoning: data.portfolio_reasoning ?? "",
-            disclaimer: data.disclaimer ?? "",
-            scannedAt: data.scanned_at,
-            scanDuration: data.scan_duration_seconds,
-          });
+    let cancelled = false;
+
+    async function init() {
+      // Probe /health first — if it fails, the backend is down and other
+      // calls will all silently fail. Surface this clearly.
+      try {
+        const r = await fetch("/health");
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      } catch {
+        if (!cancelled) dispatch({ type: "SET_BACKEND_UP", up: false });
+        return;
+      }
+      if (cancelled) return;
+      dispatch({ type: "SET_BACKEND_UP", up: true });
+
+      try {
+        const r = await fetch("/scan/cached");
+        if (r.ok) {
+          const data = await r.json();
+          if (!cancelled && data?.picks?.length) {
+            dispatch({
+              type: "SET_SCAN",
+              picks: data.picks,
+              portfolioReasoning: data.portfolio_reasoning ?? "",
+              disclaimer: data.disclaimer ?? "",
+              scannedAt: data.scanned_at,
+              scanDuration: data.scan_duration_seconds,
+            });
+          }
         }
-      })
-      .catch(() => {});
+      } catch (err) {
+        console.warn("Failed to load cached scan:", err);
+      }
 
-    fetch("/scan/history")
-      .then(r => r.json())
-      .then(h => dispatch({ type: "SET_HISTORY", history: h }))
-      .catch(() => {});
+      try {
+        const r = await fetch("/scan/history");
+        if (r.ok && !cancelled) {
+          dispatch({ type: "SET_HISTORY", history: await r.json() });
+        }
+      } catch (err) {
+        console.warn("Failed to load scan history:", err);
+      }
 
-    fetch("/config")
-      .then(r => r.json())
-      .then(c => dispatch({ type: "SET_CONFIG", config: c }))
-      .catch(() => {});
+      try {
+        const r = await fetch("/config");
+        if (r.ok && !cancelled) {
+          dispatch({ type: "SET_CONFIG", config: await r.json() });
+        }
+      } catch (err) {
+        console.warn("Failed to load config:", err);
+      }
+    }
+
+    init();
+    return () => { cancelled = true; };
   }, []);
 
   // ── SSE scan ───────────────────────────────────────────────────────────
@@ -215,11 +264,24 @@ export default function App() {
     dispatch({ type: "PERFORMANCE_LOADING" });
     try {
       const r = await fetch("/performance?weeks=4");
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) {
+        const msg = await extractErrorMessage(r);
+        if (r.status === 404) {
+          throw new Error(
+            "Performance endpoint not reachable (404). Restart the Vite dev " +
+            "server to pick up the latest proxy config, or check that the " +
+            "backend is running on port 8000."
+          );
+        }
+        throw new Error(msg);
+      }
       const data = await r.json();
       dispatch({ type: "PERFORMANCE_LOADED", data });
     } catch (err) {
-      dispatch({ type: "PERFORMANCE_ERROR", message: err.message });
+      const message = err.name === "TypeError"
+        ? "Backend unreachable — check that the dev server is running."
+        : err.message;
+      dispatch({ type: "PERFORMANCE_ERROR", message });
     }
   }, []);
 
@@ -240,6 +302,7 @@ export default function App() {
     picks, portfolioReasoning, disclaimer, loading, error, progress,
     scannedAt, scanDuration, history, config,
     view, performance, performanceLoading, performanceError,
+    backendUp,
   } = state;
 
   return (
@@ -250,6 +313,23 @@ export default function App() {
         <h1 className="text-xl font-bold tracking-tight">Catalyst Scanner</h1>
         <p className="text-xs text-gray-500 mt-0.5">S&amp;P 500 Swing Trade Finder</p>
       </header>
+
+      {/* Backend-down banner (priority over scan errors) */}
+      {!backendUp && (
+        <div className="bg-red-900 border-b border-red-700 px-6 py-3 text-sm text-red-100 flex items-center justify-between gap-4">
+          <span>
+            <span className="font-semibold">Backend unreachable.</span>{" "}
+            Start it with <code className="bg-red-950 px-1 rounded">./run.ps1</code> or
+            check that <code className="bg-red-950 px-1 rounded">http://localhost:8000</code> is alive.
+          </span>
+          <button
+            onClick={() => window.location.reload()}
+            className="px-3 py-1 rounded bg-red-800 hover:bg-red-700 text-white text-xs font-semibold"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Error banner */}
       <ErrorBanner error={error} onDismiss={dismissError} onRetry={startScan} />

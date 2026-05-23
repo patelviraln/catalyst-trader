@@ -25,8 +25,8 @@ function fmtPct(v) {
 
 function fmtUsd(v) {
   if (v == null) return "—";
-  const sign = v >= 0 ? "+" : "";
-  return `${sign}£${Math.abs(v).toFixed(2)}`;
+  const sign = v >= 0 ? "+" : "-";
+  return `${sign}$${Math.abs(v).toFixed(2)}`;
 }
 
 function fmtPrice(v) {
