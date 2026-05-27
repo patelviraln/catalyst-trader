@@ -50,7 +50,7 @@ A local Windows-native web application that scans S&P 500 stocks for the top 5 s
 │  │              Cache Layer (JSON files)                     ││
 │  │  cache/prices_{date}.json   — TTL: 4 hours               ││
 │  │  cache/earnings_{date}.json — TTL: 24 hours              ││
-│  │  cache/scans/scan_{timestamp}.json — keep last 7 days    ││
+│  │  cache/scans/scan_{timestamp}.json — keep last 28 days   ││
 │  └──────────────────────────────────────────────────────────┘│
 └──────────────────────────────────────────────────────────────┘
                             │
@@ -224,6 +224,7 @@ These are displayed as primary numbers. No AI-generated targets anywhere.
 | GET | `/scan/cached` | Returns latest scan from in-memory cache (loaded from disk on startup) |
 | GET | `/scan/history` | Returns list of available historical scans `[{filename, scanned_at, top_pick_ticker}]` |
 | GET | `/scan/history/{filename}` | Returns a specific historical scan result |
+| GET | `/performance?weeks=N` | Simulates past picks (1–4 weeks) against actual prices |
 | GET | `/config` | Returns current model name and cache status (no secrets) |
 
 ---
@@ -619,20 +620,29 @@ App.jsx
 ## Directory Structure (Final)
 
 ```
-catalyst-scanner/
+catalyst-trader/
 ├── backend/
-│   ├── main.py                # FastAPI app + SSE endpoint
+│   ├── main.py                # FastAPI app + SSE endpoint + /performance
 │   ├── scanner.py             # Two-pass scoring engine
 │   ├── data_fetcher.py        # yfinance + Wikipedia + earnings
-│   ├── ai_ranker.py           # OpenRouter integration
+│   ├── ai_ranker.py           # OpenRouter integration (primary + fallback)
 │   ├── cache_manager.py       # JSON file cache with TTL
+│   ├── performance.py         # Trade simulation for look-back review
 │   ├── config.py              # Pydantic settings from .env
 │   ├── requirements.txt
 │   ├── .env.example
-│   └── sp500_fallback.json
+│   ├── sp500_fallback.json
+│   ├── scripts/
+│   │   └── smoke_test.py      # Integration smoke test (live server)
+│   └── tests/                 # pytest unit tests
+│       ├── test_scanner.py
+│       └── test_performance.py
 ├── frontend/
 │   ├── src/
 │   │   ├── App.jsx
+│   │   ├── App.test.jsx       # Vitest unit tests (SSE error handling)
+│   │   ├── test-setup.js      # Vitest + @testing-library/jest-dom setup
+│   │   ├── constants.js       # Shared UI constants (PORTFOLIO_TOTAL)
 │   │   ├── main.jsx
 │   │   └── components/
 │   │       ├── RefreshBar.jsx
@@ -641,9 +651,11 @@ catalyst-scanner/
 │   │       ├── SignalBadge.jsx
 │   │       ├── PortfolioSummary.jsx
 │   │       ├── ScanHistory.jsx
-│   │       └── ErrorBanner.jsx
+│   │       ├── ErrorBanner.jsx
+│   │       ├── ViewToggle.jsx        # Current Picks vs Look Back toggle
+│   │       └── PerformanceView.jsx   # 4-week trade-simulation dashboard
 │   ├── index.html
-│   ├── vite.config.js
+│   ├── vite.config.js         # Proxy to backend + Vitest config
 │   └── package.json
 ├── cache/
 │   └── scans/
@@ -677,3 +689,34 @@ SCAN_HISTORY_KEEP_DAYS=28                     # Optional, defaults to 28 (suppor
 - ALWAYS output exit criteria checklist at end of each phase
 - ALWAYS use OpenRouter (never direct provider APIs)
 - IF any step fails: log exact error, diagnose, propose fix, wait for approval
+
+---
+
+## Post-Phase-7 Additions
+
+### PHASE 8 — Performance Look-Back
+
+Added `backend/performance.py` with `simulate_trade()` and `aggregate_performance()`. The `/performance?weeks=N` endpoint (N = 1–4) loads scan history files within the window, fetches actual price data, and simulates each pick's outcome (entry at scan-day close, measured against target/stop/time-exit). Frontend additions: `PerformanceView.jsx` (table of simulated trades + win-rate/avg-return summary) and `ViewToggle.jsx` (tab bar toggling between Current Picks and Look Back views).
+
+AI ranker resilience: `ai_ranker.py` now uses a primary model (`SCANNER_MODEL`) with automatic retry on a fallback model (`SCANNER_FALLBACK_MODEL`) before degrading to the no-AI path.
+
+### PHASE 9 — Stability & Test Coverage
+
+- Fixed currency symbol inconsistency across UI components (all amounts use `$`).
+- Added backend-down banner in `ErrorBanner.jsx` — shown on startup if `/scan/cached` is unreachable.
+- Added `backend/tests/test_scanner.py` (scoring logic) and `backend/tests/test_performance.py` (simulation logic): 32 pytest unit tests total.
+
+### PHASE 10 — Evaluation Fixes
+
+- **C1 — SSE `onerror` stale closure**: `useReducer`'s `dispatch` does not accept function updaters; the `onerror` handler was silently no-op'ing. Fixed by mirroring loading state into `useRef(false)` (`loadingRef`) so the callback always reads the current value.
+- **C2 — Smoke test portability**: Replaced hardcoded Anaconda path with `sys.executable`; relocated `backend/_smoke_test.py` → `backend/scripts/smoke_test.py`.
+- **H1–H4 — Doc/config drift**: Canonicalised default model, added `SCANNER_FALLBACK_MODEL`, updated `SCAN_HISTORY_KEEP_DAYS` to 28 across `README.md`, `architecture.md`, and `.env.example`.
+- Added `frontend/src/App.test.jsx` (3 Vitest tests: SSE drop shows error banner, backend error shows detail, clean complete hides banner). Added Vitest config to `vite.config.js`.
+
+### PHASE 11 — Cleanup
+
+- Extracted `PORTFOLIO_TOTAL = 5000` to `frontend/src/constants.js`; `StockCard` and `PortfolioSummary` import from single source.
+- Fixed `loadHistorical("current")` — was dispatching `SET_SCAN` without `portfolioReasoning`/`disclaimer`, causing AI portfolio text to vanish when switching back from history view.
+- Moved `scanner.py` inline imports (`get_cached`, `settings`) to module top-level.
+- Added `_perf_executor` (max_workers=2) in `main.py` so `/performance` price fetches use their own thread pool and cannot stall behind a running scan.
+- Improved cache-coverage miss log to include a sample of missing tickers.
