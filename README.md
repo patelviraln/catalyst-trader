@@ -9,7 +9,8 @@ A local Windows-native web application that scans all 503 S&P 500 stocks for top
 - **Mechanical price targets** — `target = price + 1.5×ATR14`, `stop = price − 1.0×ATR14`. The AI never generates numbers.
 - **AI qualitative analysis** — OpenRouter-powered rationale, primary catalyst, and risk factor for each pick. Any model on OpenRouter works via a single env-var change.
 - **Real-time SSE progress** — live progress bar streams scan stages to the browser (tickers → prices → scoring → earnings → AI).
-- **Dark React dashboard** — rank badges, colour-coded targets, signal pills, portfolio P&L summary, 7-day scan history.
+- **Performance look-back** — `/performance?weeks=N` simulates how the scanner's past picks would have traded over 1–4 weeks using actual price data. Displayed in a dedicated view alongside the current picks dashboard.
+- **Dark React dashboard** — rank badges, colour-coded targets, signal pills, portfolio P&L summary, 28-day scan history, and look-back toggle.
 - **Graceful fallback** — if AI is rate-limited or unavailable, the dashboard still renders all mechanical data with `AI unavailable` notice.
 
 ---
@@ -104,7 +105,7 @@ FastAPI backend (:8000)
   └── Cache (JSON files)
         ├── cache/prices_{date}.json      TTL: 4 hours
         ├── cache/earnings_{date}.json    TTL: 24 hours
-        └── cache/scans/scan_*.json       7-day rolling history
+        └── cache/scans/scan_*.json       28-day rolling history
 ```
 
 **Key design decisions:**
@@ -134,20 +135,25 @@ FastAPI backend (:8000)
 ```
 catalyst-trader/
 ├── backend/
-│   ├── main.py            FastAPI app + SSE endpoint + /performance
-│   ├── scanner.py         Two-pass scoring engine
-│   ├── data_fetcher.py    yfinance + Wikipedia + earnings
-│   ├── ai_ranker.py       OpenRouter integration (with fallback model)
-│   ├── cache_manager.py   JSON file cache with TTL
-│   ├── performance.py     Trade simulation for the look-back review
-│   ├── config.py          Pydantic settings from .env
+│   ├── main.py              FastAPI app + SSE endpoint + /performance
+│   ├── scanner.py           Two-pass scoring engine
+│   ├── data_fetcher.py      yfinance + Wikipedia + earnings
+│   ├── ai_ranker.py         OpenRouter integration (with fallback model)
+│   ├── cache_manager.py     JSON file cache with TTL
+│   ├── performance.py       Trade simulation for the look-back review
+│   ├── config.py            Pydantic settings from .env
 │   ├── requirements.txt
 │   ├── .env.example
 │   ├── sp500_fallback.json
-│   └── tests/             pytest unit tests (scoring, simulation)
+│   ├── scripts/
+│   │   └── smoke_test.py    Integration smoke test (runs against live server)
+│   └── tests/               pytest unit tests (scoring, simulation)
 ├── frontend/
 │   ├── src/
 │   │   ├── App.jsx
+│   │   ├── App.test.jsx     Vitest unit tests (SSE error handling)
+│   │   ├── test-setup.js    Vitest + @testing-library/jest-dom setup
+│   │   ├── constants.js     Shared UI constants (e.g. PORTFOLIO_TOTAL)
 │   │   └── components/
 │   │       ├── RefreshBar.jsx
 │   │       ├── ProgressBar.jsx
@@ -156,15 +162,29 @@ catalyst-trader/
 │   │       ├── PortfolioSummary.jsx
 │   │       ├── ScanHistory.jsx
 │   │       ├── ErrorBanner.jsx
-│   │       ├── ViewToggle.jsx       Current Picks ↔ Look Back
+│   │       ├── ViewToggle.jsx       Current Picks ↔ Look Back toggle
 │   │       └── PerformanceView.jsx  4-week trade-simulation dashboard
-│   ├── index.html         Tailwind CDN
-│   ├── vite.config.js     Proxy to :8000
+│   ├── index.html           Tailwind CDN
+│   ├── vite.config.js       Proxy to :8000 + Vitest config
 │   └── package.json
-├── cache/                 Created at runtime
+├── cache/                   Created at runtime
 │   └── scans/
-├── run.ps1                Single-command launcher
-└── architecture.md        Full design specification
+├── run.ps1                  Single-command launcher
+└── architecture.md          Full design specification
+```
+
+---
+
+## Running Tests
+
+```powershell
+# Backend (pytest)
+cd backend
+python -m pytest tests/ -q
+
+# Frontend (Vitest)
+cd frontend
+npm test
 ```
 
 ---
