@@ -73,7 +73,7 @@ A local Windows-native web application that scans S&P 500 stocks for the top 5 s
 | AI | OpenRouter (OpenAI-compatible SDK) | Swap models via env var, single integration |
 | Cache | JSON files in `cache/` directory | No extra dependency, human-readable, easy to debug |
 | Runtime | Windows native (PowerShell) | No WSL dependency |
-| Default Model | `google/gemini-2.5-flash` | Fast, cheap, good structured output |
+| Default Model | `openai/gpt-oss-120b:free` | Free-tier default; fallback set to `google/gemini-2.5-flash` |
 
 ---
 
@@ -85,7 +85,8 @@ Uses the `openai` Python SDK pointed at OpenRouter's base URL. Model is configur
 
 ```
 OPENROUTER_API_KEY=sk-or-...
-SCANNER_MODEL=google/gemini-2.5-flash
+SCANNER_MODEL=openai/gpt-oss-120b:free
+SCANNER_FALLBACK_MODEL=google/gemini-2.5-flash
 ```
 
 ### 2. Two-pass scan (earnings bottleneck fix)
@@ -655,12 +656,13 @@ catalyst-scanner/
 ## Environment Variables (.env)
 
 ```
-OPENROUTER_API_KEY=sk-or-...          # Required
-SCANNER_MODEL=google/gemini-2.5-flash  # Optional, defaults to gemini-2.5-flash
-CACHE_DIR=./cache                      # Optional, defaults to ./cache
-PRICE_CACHE_TTL_HOURS=4                # Optional, defaults to 4
-EARNINGS_CACHE_TTL_HOURS=24            # Optional, defaults to 24
-SCAN_HISTORY_KEEP_DAYS=7               # Optional, defaults to 7
+OPENROUTER_API_KEY=sk-or-...                  # Required
+SCANNER_MODEL=openai/gpt-oss-120b:free        # Optional, defaults to openai/gpt-oss-120b:free
+SCANNER_FALLBACK_MODEL=google/gemini-2.5-flash # Optional, used when primary errors
+CACHE_DIR=../cache                            # Optional, defaults to ../cache
+PRICE_CACHE_TTL_HOURS=4                       # Optional, defaults to 4
+EARNINGS_CACHE_TTL_HOURS=24                   # Optional, defaults to 24
+SCAN_HISTORY_KEEP_DAYS=28                     # Optional, defaults to 28 (supports 4-week look-back)
 ```
 
 ---

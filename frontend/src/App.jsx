@@ -98,6 +98,8 @@ async function extractErrorMessage(response) {
 export default function App() {
   const [state, dispatch] = useReducer(reducer, init);
   const esRef = useRef(null);
+  // Mirror loading flag — onerror callbacks see stale state without this
+  const loadingRef = useRef(false);
 
   // ── Initial data load ──────────────────────────────────────────────────
 
@@ -162,7 +164,7 @@ export default function App() {
   // ── SSE scan ───────────────────────────────────────────────────────────
 
   const startScan = useCallback(() => {
-    if (state.loading) return;
+    if (loadingRef.current) return;
 
     // Close any previous connection
     if (esRef.current) {
@@ -171,6 +173,7 @@ export default function App() {
     }
 
     dispatch({ type: "SCAN_START" });
+    loadingRef.current = true;
     const es = new EventSource("/scan/stream");
     esRef.current = es;
 
@@ -195,6 +198,7 @@ export default function App() {
           .then(h => dispatch({ type: "SET_HISTORY", history: h }))
           .catch(() => {});
       } catch {}
+      loadingRef.current = false;
       es.close();
       esRef.current = null;
     });
@@ -206,25 +210,26 @@ export default function App() {
         msg = data.detail ?? data.error ?? msg;
       } catch {}
       dispatch({ type: "SCAN_ERROR", message: msg });
+      loadingRef.current = false;
       es.close();
       esRef.current = null;
     });
 
-    // Native EventSource error (network drop, 409, etc.)
+    // Native EventSource error (network drop, 409, etc.) — only fires if no
+    // named complete/error event already cleared loadingRef.
     es.onerror = () => {
-      if (es.readyState === EventSource.CLOSED) {
-        // Only fire if we're still showing "loading" (complete/error handlers didn't run)
-        dispatch(s =>
-          s.loading
-            ? { type: "SCAN_ERROR", message: "Connection lost. Check that the backend is running and retry." }
-            : s
-        );
+      if (es.readyState === EventSource.CLOSED && loadingRef.current) {
+        dispatch({
+          type: "SCAN_ERROR",
+          message: "Connection lost. Check that the backend is running and retry.",
+        });
+        loadingRef.current = false;
         esRef.current = null;
       }
     };
 
-    return () => { es.close(); esRef.current = null; };
-  }, [state.loading]);
+    return () => { es.close(); esRef.current = null; loadingRef.current = false; };
+  }, []);
 
   // ── Load historical scan ───────────────────────────────────────────────
 

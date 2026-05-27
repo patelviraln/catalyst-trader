@@ -8,7 +8,7 @@ import threading
 import requests
 
 BASE = "http://localhost:8770"
-PYTHON = r"C:\Users\patel\anaconda3\python.exe"
+PYTHON = sys.executable
 SERVER_CMD = [PYTHON, "-m", "uvicorn", "main:app",
               "--host", "0.0.0.0", "--port", "8770", "--log-level", "info"]
 BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
