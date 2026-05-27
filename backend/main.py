@@ -43,6 +43,8 @@ _latest_scan: dict | None = None
 _scan_running: bool = False
 # Single-worker executor keeps scans serialised at the OS thread level too
 _scan_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catalyst-scan")
+# Separate executor for /performance so a running scan doesn't block lookback fetches
+_perf_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="catalyst-perf")
 
 
 @app.on_event("startup")
@@ -281,7 +283,7 @@ async def performance_lookback(weeks: int = Query(default=4, ge=1, le=4)):
     loop = asyncio.get_running_loop()
     try:
         price_data = await loop.run_in_executor(
-            _scan_executor,
+            _perf_executor,
             lambda: get_price_data(list(all_tickers), period="3mo"),
         )
     except Exception as exc:

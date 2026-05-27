@@ -240,7 +240,9 @@ export default function App() {
         const data = await r.json();
         dispatch({
           type: "SET_SCAN",
-          picks: data.picks,
+          picks: data.picks ?? [],
+          portfolioReasoning: data.portfolio_reasoning ?? "",
+          disclaimer: data.disclaimer ?? "",
           scannedAt: data.scanned_at,
           scanDuration: data.scan_duration_seconds,
         });

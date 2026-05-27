@@ -1,6 +1,5 @@
 import SignalBadge from "./SignalBadge";
-
-const PORTFOLIO_TOTAL = 5000;
+import { PORTFOLIO_TOTAL } from "../constants";
 
 const RANK_STYLES = {
   1: "bg-yellow-400 text-yellow-900 ring-2 ring-yellow-400/30",

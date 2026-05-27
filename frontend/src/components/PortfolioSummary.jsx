@@ -1,4 +1,4 @@
-const PORTFOLIO_TOTAL = 5000;
+import { PORTFOLIO_TOTAL } from "../constants";
 
 export default function PortfolioSummary({ picks, portfolioReasoning, disclaimer }) {
   const rows = picks.map(p => {

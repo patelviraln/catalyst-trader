@@ -1,4 +1,8 @@
-"""Phase 7 smoke test — runs against a live server on port 8770."""
+"""Integration smoke test — runs against a live server on port 8770.
+
+Usage (from repo root):
+    python backend/scripts/smoke_test.py
+"""
 import json
 import os
 import subprocess
@@ -9,9 +13,10 @@ import requests
 
 BASE = "http://localhost:8770"
 PYTHON = sys.executable
+# backend/ directory is one level up from this script
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER_CMD = [PYTHON, "-m", "uvicorn", "main:app",
               "--host", "0.0.0.0", "--port", "8770", "--log-level", "info"]
-BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 
 PASS = "[PASS]"
 FAIL = "[FAIL]"
@@ -225,7 +230,7 @@ def t_no_secrets_in_source():
 
 if __name__ == "__main__":
     print("\n" + "=" * 60)
-    print("PHASE 7 SMOKE TESTS")
+    print("SMOKE TESTS")
     print("=" * 60)
 
     proc = start_server()

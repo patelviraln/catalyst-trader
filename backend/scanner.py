@@ -4,6 +4,8 @@ import time
 from datetime import date
 from typing import Callable
 
+from cache_manager import get_cached
+from config import settings
 from data_fetcher import (
     SECTOR_ETFS,
     compute_technicals,
@@ -34,10 +36,7 @@ def run_scan(progress_callback: Callable | None = None) -> list[dict]:
     emit("tickers", 1, 1, f"Found {len(tickers)} tickers")
 
     all_symbols = list(set(tickers + ["SPY"] + list(SECTOR_ETFS.values())))
-    from cache_manager import get_cached
-    from datetime import date as _date
-    from config import settings as _settings
-    _cache_hit = bool(get_cached(f"prices_{_date.today().isoformat()}", _settings.PRICE_CACHE_TTL_HOURS))
+    _cache_hit = bool(get_cached(f"prices_{date.today().isoformat()}", settings.PRICE_CACHE_TTL_HOURS))
     if _cache_hit:
         emit("prices", 0, len(tickers), "Loading prices from cache...")
     else:
