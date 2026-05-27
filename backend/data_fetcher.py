@@ -85,7 +85,12 @@ def get_price_data(tickers: list[str], period: str = "6mo") -> dict[str, pd.Data
         coverage = sum(1 for t in tickers if t in result) / max(len(tickers), 1)
         if coverage >= 0.90:
             return result
-        logger.info("Cache coverage %.0f%% < 90%% — re-fetching", coverage * 100)
+        missing = [t for t in tickers if t not in result]
+        sample = missing[:5]
+        logger.info(
+            "Cache coverage %.0f%% < 90%% — re-fetching (%d missing, e.g. %s)",
+            coverage * 100, len(missing), sample,
+        )
 
     logger.info("Downloading price data for %d tickers (period=%s)…", len(tickers), period)
     raw = _download_with_retry(tickers, period)
