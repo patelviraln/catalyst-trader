@@ -15,7 +15,7 @@ import pytest
 # Allow importing from backend/ directly
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from performance import aggregate_performance, simulate_trade
+from performance import aggregate_performance, simulate_benchmark, simulate_trade
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -222,3 +222,52 @@ class TestAggregatePerformance:
         ]
         result = aggregate_performance(items)
         assert result["total_scans"] == 2
+
+
+class TestSimulateBenchmark:
+
+    def test_basic_buy_hold(self):
+        """Buy at first close after scan, sell at last close within hold window."""
+        df = make_df([
+            bar("2026-01-03", close=500.0),
+            bar("2026-01-10", close=510.0),
+            bar("2026-01-30", close=525.0),
+        ])
+        result = simulate_benchmark(SCAN_DATE, df)
+
+        assert result["entry_date"] == "2026-01-03"
+        assert result["entry_price"] == pytest.approx(500.0)
+        assert result["exit_date"] == "2026-01-30"
+        assert result["exit_price"] == pytest.approx(525.0)
+        assert result["return_pct"] == pytest.approx(5.0)
+        assert result["pnl_usd"] == pytest.approx(250.0)  # $5000 * 5%
+
+    def test_exit_capped_at_hold_window(self):
+        """Bars beyond scan_date + hold_days are ignored for the exit."""
+        df = make_df([
+            bar("2026-01-03", close=500.0),
+            bar("2026-01-30", close=520.0),   # inside 30-day window
+            bar("2026-03-15", close=600.0),   # outside — must be ignored
+        ])
+        result = simulate_benchmark(SCAN_DATE, df, hold_days=30)
+
+        assert result["exit_date"] == "2026-01-30"
+        assert result["exit_price"] == pytest.approx(520.0)
+
+    def test_negative_return(self):
+        df = make_df([
+            bar("2026-01-03", close=500.0),
+            bar("2026-01-20", close=480.0),
+        ])
+        result = simulate_benchmark(SCAN_DATE, df)
+        assert result["return_pct"] == pytest.approx(-4.0)
+        assert result["pnl_usd"] == pytest.approx(-200.0)
+
+    def test_no_data(self):
+        assert simulate_benchmark(SCAN_DATE, None) is None
+        assert simulate_benchmark(SCAN_DATE, pd.DataFrame()) is None
+
+    def test_no_bars_after_scan(self):
+        """All price data predates the scan — no benchmark possible."""
+        df = make_df([bar("2025-12-01", close=490.0)])
+        assert simulate_benchmark(SCAN_DATE, df) is None
