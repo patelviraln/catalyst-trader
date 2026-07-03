@@ -2,6 +2,7 @@ import io
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -226,10 +227,8 @@ def get_earnings_calendar(tickers: list[str], days_ahead: int = 30) -> dict[str,
             return existing
 
     cutoff = date.today() + timedelta(days=days_ahead)
-    result: dict[str, str | None] = {}
 
-    for i, ticker in enumerate(tickers, 1):
-        logger.debug("Fetching earnings for %s (%d/%d)", ticker, i, len(tickers))
+    def _fetch_one(ticker: str) -> tuple[str, str | None]:
         try:
             cal = yf.Ticker(ticker).calendar
             raw_date = None
@@ -245,12 +244,15 @@ def get_earnings_calendar(tickers: list[str], days_ahead: int = 30) -> dict[str,
 
             if raw_date is not None:
                 ed = pd.Timestamp(raw_date).date()
-                result[ticker] = ed.isoformat() if date.today() <= ed <= cutoff else None
-            else:
-                result[ticker] = None
+                return ticker, ed.isoformat() if date.today() <= ed <= cutoff else None
+            return ticker, None
         except Exception as exc:
             logger.debug("Earnings fetch failed for %s: %s", ticker, exc)
-            result[ticker] = None
+            return ticker, None
+
+    # Parallel fetch — each yf.Ticker has its own session, safe to run concurrently
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="earnings") as pool:
+        result: dict[str, str | None] = dict(pool.map(_fetch_one, tickers))
 
     set_cached(cache_key, {"data": result})
     return result

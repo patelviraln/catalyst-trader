@@ -1,38 +1,5 @@
 import { useState } from "react";
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-function fmt(iso) {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("en-GB", {
-    day: "numeric", month: "short", year: "numeric",
-    hour: "2-digit", minute: "2-digit",
-  });
-}
-
-function fmtDate(iso) {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-GB", {
-    day: "numeric", month: "short", year: "numeric",
-  });
-}
-
-function fmtPct(v) {
-  if (v == null) return "—";
-  const sign = v >= 0 ? "+" : "";
-  return `${sign}${v.toFixed(2)}%`;
-}
-
-function fmtUsd(v) {
-  if (v == null) return "—";
-  const sign = v >= 0 ? "+" : "-";
-  return `${sign}$${Math.abs(v).toFixed(2)}`;
-}
-
-function fmtPrice(v) {
-  if (v == null) return "—";
-  return `$${Number(v).toFixed(2)}`;
-}
+import { fmtDateTime, fmtDate, fmtPct, fmtUsd, fmtPrice } from "../lib/format";
 
 // ── Status badge ─────────────────────────────────────────────────────────────
 
@@ -69,10 +36,11 @@ function AggregateCard({ aggregate }) {
     total_picks, filled_picks, fill_rate,
     wins, losses, open_positions,
     win_rate, total_pnl_usd, avg_return_pct,
-    best_pick, worst_pick,
+    best_pick, worst_pick, spy_benchmark,
   } = aggregate;
 
   const pnlPositive = total_pnl_usd >= 0;
+  const beatsSpy = spy_benchmark ? spy_benchmark.strategy_outperformance_usd >= 0 : null;
 
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-4">
@@ -105,6 +73,32 @@ function AggregateCard({ aggregate }) {
           positive={avg_return_pct >= 0}
         />
       </div>
+
+      {/* SPY benchmark comparison */}
+      {spy_benchmark && (
+        <div className={`rounded-lg px-4 py-3 border ${
+          beatsSpy
+            ? "bg-green-950/60 border-green-800"
+            : "bg-amber-950/60 border-amber-800"
+        }`}>
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <p className={`text-xs font-medium mb-0.5 ${beatsSpy ? "text-green-500" : "text-amber-500"}`}>
+                vs SPY Buy &amp; Hold
+              </p>
+              <p className="text-sm text-gray-300">
+                Strategy <span className={`font-bold ${total_pnl_usd >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtUsd(total_pnl_usd)}</span>
+                {" "}· SPY <span className={`font-bold ${spy_benchmark.total_pnl_usd >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtUsd(spy_benchmark.total_pnl_usd)}</span>
+                {" "}<span className="text-gray-500">(same capital, {spy_benchmark.scans_compared} scans)</span>
+              </p>
+            </div>
+            <p className={`text-lg font-bold ${beatsSpy ? "text-green-400" : "text-amber-400"}`}>
+              {beatsSpy ? "Beating SPY by " : "Trailing SPY by "}
+              {fmtUsd(Math.abs(spy_benchmark.strategy_outperformance_usd)).replace(/^[+-]/, "")}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Best / worst callouts */}
       {(best_pick || worst_pick) && (
@@ -190,13 +184,20 @@ function ScanAccordion({ scan }) {
       >
         <div className="flex items-center gap-3 min-w-0">
           <span className="text-sm font-medium text-white truncate">
-            Scan: {fmt(scan.scanned_at)}
+            Scan: {fmtDateTime(scan.scanned_at)}
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
             {wins > 0 && <span className="text-xs font-semibold text-green-400">{wins}W</span>}
             {losses > 0 && <span className="text-xs font-semibold text-red-400">{losses}L</span>}
             {openPos > 0 && <span className="text-xs font-semibold text-yellow-400">{openPos} open</span>}
             {noFill > 0 && <span className="text-xs text-gray-600">{noFill} no fill</span>}
+            {scan.spy_benchmark && (
+              <span className="text-xs text-gray-500">
+                · SPY <span className={scan.spy_benchmark.return_pct >= 0 ? "text-green-500" : "text-red-500"}>
+                  {fmtPct(scan.spy_benchmark.return_pct)}
+                </span>
+              </span>
+            )}
           </div>
         </div>
         <svg
@@ -281,7 +282,7 @@ export default function PerformanceView({ performance, loading, error }) {
         <p className="text-sm text-gray-500">
           Showing <span className="text-gray-300 font-medium">{scans_in_window} scan{scans_in_window !== 1 ? "s" : ""}</span> from the last {weeks_requested} week{weeks_requested !== 1 ? "s" : ""}
         </p>
-        <p className="text-xs text-gray-700">Evaluated {fmt(evaluated_at)}</p>
+        <p className="text-xs text-gray-700">Evaluated {fmtDateTime(evaluated_at)}</p>
       </div>
 
       {/* Aggregate card */}

@@ -11,6 +11,38 @@ function rankStyle(rank) {
   return RANK_STYLES[rank] ?? "bg-gray-700 text-gray-300";
 }
 
+const FACTORS = [
+  { key: "technical", label: "Tech", max: 25 },
+  { key: "earnings", label: "Earn", max: 25 },
+  { key: "momentum_1m", label: "M1", max: 20 },
+  { key: "momentum_3m", label: "M3", max: 15 },
+  { key: "volume", label: "Vol", max: 10 },
+  { key: "sector", label: "Sec", max: 5 },
+];
+
+function ScoreBreakdown({ breakdown }) {
+  if (!breakdown) return null;
+  return (
+    <div className="flex items-end gap-1.5" title="Score factors: Technical / Earnings / Momentum 1M / Momentum 3M / Volume / Sector">
+      {FACTORS.map(f => {
+        const val = breakdown[f.key] ?? 0;
+        const frac = f.max > 0 ? val / f.max : 0;
+        return (
+          <div key={f.key} className="flex flex-col items-center gap-0.5">
+            <div className="w-4 h-8 bg-gray-800 rounded-sm flex flex-col justify-end overflow-hidden">
+              <div
+                className={frac >= 0.99 ? "bg-green-500" : frac > 0 ? "bg-green-700" : "bg-gray-800"}
+                style={{ height: `${Math.max(frac * 100, frac > 0 ? 8 : 0)}%` }}
+              />
+            </div>
+            <span className="text-[9px] text-gray-600 leading-none">{f.label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function earningsStyle(earningsDate) {
   if (!earningsDate) return null;
   const days = Math.round((new Date(earningsDate) - Date.now()) / 86_400_000);
@@ -24,7 +56,7 @@ export default function StockCard({ pick }) {
     rank, ticker, company_name, sector,
     price, target_price, stop_loss, entry_low, entry_high,
     expected_return_pct, risk_reward_ratio,
-    earnings_date, score,
+    earnings_date, score, score_breakdown,
     key_signals, ai_enriched,
     rationale, primary_catalyst, risk_factor,
     allocation_pct = 20,
@@ -55,12 +87,12 @@ export default function StockCard({ pick }) {
             <p className="text-xs text-gray-600">{sector}</p>
           </div>
         </div>
-        <div className="shrink-0 text-right ml-2">
-          <p className="text-xs text-gray-500 uppercase tracking-wider">Score</p>
+        <div className="shrink-0 flex flex-col items-end gap-1.5 ml-2">
           <p className="text-2xl font-bold leading-none">
             {score}
             <span className="text-xs text-gray-600 font-normal">/100</span>
           </p>
+          <ScoreBreakdown breakdown={score_breakdown} />
         </div>
       </div>
 

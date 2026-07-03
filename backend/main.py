@@ -19,7 +19,7 @@ from cache_manager import (
 )
 from config import settings
 from data_fetcher import get_price_data
-from performance import aggregate_performance, simulate_trade
+from performance import aggregate_performance, simulate_benchmark, simulate_trade
 from scanner import run_scan
 
 logging.basicConfig(
@@ -95,7 +95,7 @@ async def scan_stream(request: Request):
     async def _generate():
         global _scan_running, _latest_scan
         t_start = time.time()
-        queue: asyncio.Queue = asyncio.Queue()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=200)
         loop = asyncio.get_running_loop()
 
         def _on_progress(stage: str, current: int, total: int, message: str) -> None:
@@ -267,8 +267,9 @@ async def performance_lookback(weeks: int = Query(default=4, ge=1, le=4)):
             "per_scan": [],
         }
 
-    # Collect all unique tickers across all scans for a single batched price fetch
-    all_tickers: set[str] = set()
+    # Collect all unique tickers across all scans for a single batched price fetch.
+    # SPY is included for the buy-and-hold benchmark comparison.
+    all_tickers: set[str] = {"SPY"}
     for scan in scans_in_window:
         for pick in scan["data"].get("picks", []):
             if pick.get("ticker"):
@@ -325,13 +326,30 @@ async def performance_lookback(weeks: int = Query(default=4, ge=1, le=4)):
                 "simulation": sim,
             })
 
+        spy_benchmark = simulate_benchmark(scan_date, price_data.get("SPY"))
+
         per_scan_results.append({
             "filename": scan["filename"],
             "scanned_at": scanned_at_str,
             "picks": picks_with_sim,
+            "spy_benchmark": spy_benchmark,
         })
 
     aggregate = aggregate_performance(flat_simulations)
+
+    # Aggregate SPY benchmark: same capital deployed per scan, buy-and-hold SPY
+    spy_results = [s["spy_benchmark"] for s in per_scan_results if s["spy_benchmark"]]
+    if spy_results:
+        spy_total_pnl = round(sum(b["pnl_usd"] for b in spy_results), 2)
+        spy_avg_return = round(sum(b["return_pct"] for b in spy_results) / len(spy_results), 2)
+        aggregate["spy_benchmark"] = {
+            "total_pnl_usd": spy_total_pnl,
+            "avg_return_pct": spy_avg_return,
+            "scans_compared": len(spy_results),
+            "strategy_outperformance_usd": round(aggregate["total_pnl_usd"] - spy_total_pnl, 2),
+        }
+    else:
+        aggregate["spy_benchmark"] = None
     duration = round(time.time() - t_start, 2)
 
     logger.info(

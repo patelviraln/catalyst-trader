@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 function fmtDate(iso) {
   if (!iso) return "";
@@ -14,14 +14,17 @@ function fmtDate(iso) {
 export default function ScanHistory({ history, onLoad, currentScannedAt }) {
   const [selected, setSelected] = useState("current");
 
+  // Reset dropdown to "current" when a new scan completes
+  useEffect(() => {
+    setSelected("current");
+  }, [currentScannedAt]);
+
   function handleChange(e) {
     const val = e.target.value;
     setSelected(val);
     onLoad(val);
   }
 
-  // Keep dropdown in sync when a new scan completes
-  // (parent can pass scannedAt to reset to "current")
   return (
     <div className="flex items-center gap-3 flex-wrap">
       <label htmlFor="history-select" className="text-sm text-gray-500 shrink-0">

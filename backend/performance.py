@@ -19,6 +19,51 @@ _PORTFOLIO_SIZE = 5000.0
 _DEFAULT_HOLD_DAYS = 30
 
 
+def simulate_benchmark(
+    scan_date: datetime,
+    spy_history: pd.DataFrame,
+    hold_days: int = _DEFAULT_HOLD_DAYS,
+) -> dict | None:
+    """
+    Buy-and-hold SPY comparison for one scan: invest the full portfolio in SPY
+    at the first close after scan_date, sell at min(scan_date + hold_days, today).
+
+    Returns {entry_date, entry_price, exit_date, exit_price, return_pct, pnl_usd}
+    or None if SPY data is unavailable for the window.
+    """
+    if spy_history is None or spy_history.empty:
+        return None
+
+    df = spy_history.copy()
+    if hasattr(df.index, "tz") and df.index.tz is not None:
+        df.index = df.index.tz_localize(None)
+    df.index = pd.to_datetime(df.index)
+
+    scan_dt = pd.Timestamp(scan_date.date() if hasattr(scan_date, "date") else scan_date)
+    window = df[df.index > scan_dt]
+    if window.empty:
+        return None
+
+    entry_price = float(window["Close"].iloc[0])
+    entry_ts = window.index[0]
+
+    exit_cutoff = scan_dt + timedelta(days=hold_days)
+    held = window[window.index <= exit_cutoff]
+    exit_row = held.iloc[-1] if not held.empty else window.iloc[-1]
+    exit_ts = held.index[-1] if not held.empty else window.index[-1]
+    exit_price = float(exit_row["Close"])
+
+    return_pct = ((exit_price - entry_price) / entry_price) * 100.0
+    return {
+        "entry_date": entry_ts.date().isoformat(),
+        "entry_price": round(entry_price, 2),
+        "exit_date": exit_ts.date().isoformat(),
+        "exit_price": round(exit_price, 2),
+        "return_pct": round(return_pct, 2),
+        "pnl_usd": round(_PORTFOLIO_SIZE * (return_pct / 100.0), 2),
+    }
+
+
 def simulate_trade(
     pick: dict,
     scan_date: datetime,
